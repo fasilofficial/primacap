@@ -32,6 +32,17 @@ class Agent
         return '\\' . __METHOD__ . '();';
     }
 
+    public static function syncBayutUsers()
+    {
+        $offplan = new FeedBayut(true);
+        $offplan->getBayutUsers();
+
+        $secondary = new FeedBayut(false);
+        $secondary->getBayutUsers();
+
+        return '\\' . __METHOD__ . '();';
+    }
+
     public static function syncPfLocations()
     {
         $obj = new FeedPf();

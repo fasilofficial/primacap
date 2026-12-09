@@ -72,7 +72,7 @@ abstract class Feed
             $data = $item->getData();
             //print_r($data);
             $lisid = $data['ID'];
-            if ($data['PARENT_ID_' . static::$bayutLocentityTypeId] && $mode == 'bayut') {
+            if ($data['PARENT_ID_' . static::$bayutLocentityTypeId] && ($mode == 'bayut' || $mode == 'Bayut_API')) {
                 $locations[] = $data['PARENT_ID_' . static::$bayutLocentityTypeId];
             } else {
                 $locations[] = $data['PARENT_ID_' . static::$locentityTypeId];
@@ -81,7 +81,7 @@ abstract class Feed
                 $users[] = $data['CREATED_BY'];
             }
             $users[] = $data['ASSIGNED_BY_ID'];
-            if ($mode == 'bayut') {
+            if ($mode == 'bayut' || $mode == 'Bayut_API') {
                 $res['location'] = $data['PARENT_ID_' . static::$bayutLocentityTypeId];
             } else {
                 $res['location'] = $data['PARENT_ID_' . static::$locentityTypeId];
@@ -104,6 +104,9 @@ abstract class Feed
                 } elseif ($mode == 'Pf') {
                     $photos = self::processPhotos($data['UF_CRM_5_1755322696'], 'Pf');
                     $res['media']['images'] = $photos;
+                } elseif ($mode == 'Bayut_API') {
+                    $photos = self::processPhotos($data['UF_CRM_5_1755322696'], 'Bayut_API');
+                    $res['images'] = $photos;
                 }
             }
             if ($data['UF_CRM_5_1755322729'] || $data['UF_CRM_5_1755322753']) {
@@ -122,11 +125,25 @@ abstract class Feed
                     if ($data['UF_CRM_5_1755322753']) {
                         $res['media']['videos']['view360'] = $data['UF_CRM_5_1755322753'];
                     }
+                } elseif ($mode == 'Bayut_API') {
+                    if ($data['UF_CRM_5_1755322729']) {
+                        $res['videos'][] = [
+                            'title' => 'default',
+                            'link' => $data['UF_CRM_5_1755322729'],
+                        ];
+                    }
+                    if ($data['UF_CRM_5_1755322753']) {
+                        $res['videos'][] = [
+                            'title' => 'view360',
+                            'link' => $data['UF_CRM_5_1755322753'],
+                        ];
+                    }
                 }
             }
             // sale amount
             // get main info
-            foreach (static::$mask as $key => $item) {
+            $fieldMask = ($mode == 'Bayut_API') ? static::$maskApi : static::$mask;
+            foreach ($fieldMask as $key => $item) {
                 if (array_key_exists($key, $data)) {
                     if (is_array($data[$key])) {
                         if (array_key_exists($key, $enums)) {
@@ -137,6 +154,8 @@ abstract class Feed
                             }, $arr2);
 
                             $val = $arr2;
+                        } else {
+                            $val = $data[$key];
                         }
                     } else {
                         if ($data[$key]) {
@@ -182,7 +201,7 @@ abstract class Feed
             $locations = array_unique($locations);
 
             $locobj = null;
-            if ($mode == 'bayut') {
+            if ($mode == 'bayut' || $mode == 'Bayut_API') {
                 $params = [
                     'select' => [
                         'ID',
@@ -253,6 +272,8 @@ abstract class Feed
                             'Latitude' => $latitude,
                             'Longitude' => $longitude,
                         ];
+                    } elseif ($mode == 'Bayut_API') {
+                        $locresult[$data['ID']] = (int)($data[FeedBayut::UF_BAYUT_LOCATION_ID] ?? 0);
                     } elseif ($mode == 'Pf') {
                         $geoStr = (string)($data[FeedPf::UF_PF_LOCATION_COORDINATES] ?? '');
                         if (!empty($geoStr) && strpos($geoStr, ',') !== false) {
@@ -276,6 +297,13 @@ abstract class Feed
                 $select = ['ID', 'NAME', 'LAST_NAME', 'WORK_PHONE', 'EMAIL'];
             } elseif ($mode == 'Pf') {
                 $select = ['ID', 'UF_PFID', 'UF_PFOP', 'UF_PFID_OP'];
+            } elseif ($mode == 'Bayut_API') {
+                $bayutUserFields = static::getExistingUserFields([
+                    FeedBayut::UF_BAYUT_USER_ID,
+                    FeedBayut::UF_BAYUT_USER_OP,
+                    FeedBayut::UF_BAYUT_USER_ID_OP,
+                ]);
+                $select = array_merge(['ID'], $bayutUserFields);
             }
             //print_r($users);
             $userlist = \Bitrix\Main\UserTable::getList(array(
@@ -312,6 +340,24 @@ abstract class Feed
                         // Secondary → always normal PFID
                         $userresult[$item['ID']] = !empty($item['UF_PFID'])
                             ? (int)$item['UF_PFID']
+                            : '';
+                    }
+                } elseif ($mode == 'Bayut_API') {
+                    $bayutOp = $item[FeedBayut::UF_BAYUT_USER_OP] ?? null;
+                    $bayutIdOp = $item[FeedBayut::UF_BAYUT_USER_ID_OP] ?? null;
+                    $bayutId = $item[FeedBayut::UF_BAYUT_USER_ID] ?? null;
+
+                    if (
+                        !empty($bayutOp) &&
+                        $bayutOp == (static::$offplan ?? false) &&
+                        !empty($bayutIdOp)
+                    ) {
+                        $userresult[$item['ID']] = (int)$bayutIdOp;
+                    } elseif (!empty($bayutOp) && $bayutOp == (static::$offplan ?? false) && !empty($bayutId)) {
+                        $userresult[$item['ID']] = (int)$bayutId;
+                    } else {
+                        $userresult[$item['ID']] = !empty($bayutId)
+                            ? (int)$bayutId
                             : '';
                     }
                 }
@@ -433,6 +479,8 @@ abstract class Feed
                             $item['Longitude'] = $locInfo['Longitude'];
                         }
                     }
+                } elseif ($mode == 'Bayut_API') {
+                    $item['location'] = (int)$locInfo;
                 } elseif ($mode == 'Pf') {
                     if (is_array($locInfo)) {
                         $item['location'] = (int)($locInfo['id'] ?? 0);
@@ -459,8 +507,12 @@ abstract class Feed
     function processPhotos($data, $mode = 'bayut')
     {
         $resarr = [];
+        $first = reset($data);
         foreach ($data as $item) {
             $photoarr = \CFile::GetFileArray($item);
+            if (!$photoarr || empty($photoarr['SRC'])) {
+                continue;
+            }
             $src = 'https://primocapitalcrm.ae' . $photoarr['SRC'];
             if ($mode == 'bayut') {
                 $resarr[] = $src;
@@ -472,9 +524,37 @@ abstract class Feed
                         'height' => (int)$photoarr['HEIGHT'],
                     ]
                 ];
+            } elseif ($mode == 'Bayut_API') {
+                $resarr[] = [
+                    'title' => pathinfo($src, PATHINFO_FILENAME),
+                    'path' => $src,
+                    'is_main' => ($first == $item)
+                ];
             }
         }
         return $resarr;
+    }
+
+    protected static function getExistingUserFields(array $fieldNames, string $entityId = 'USER'): array
+    {
+        if (empty($fieldNames)) {
+            return [];
+        }
+
+        $existing = [];
+        $rs = \Bitrix\Main\UserFieldTable::getList([
+            'filter' => [
+                'ENTITY_ID' => $entityId,
+                '@FIELD_NAME' => $fieldNames,
+            ],
+            'select' => ['FIELD_NAME'],
+        ]);
+
+        while ($row = $rs->fetch()) {
+            $existing[] = $row['FIELD_NAME'];
+        }
+
+        return $existing;
     }
 
     function arrayToNestedKeys(array $keys, &$targetArray = [], $value = null)

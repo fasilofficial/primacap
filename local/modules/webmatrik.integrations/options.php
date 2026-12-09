@@ -135,6 +135,18 @@ $arAllOptions = [
             ['text', 30]
         ],
         [
+            'main_Bayut_OFFPLAN_AGENCY_ID',
+            Loc::getMessage($MODULE_ID . '_Bayut_OFFPLAN_AGENCY_ID'),
+            Option::get($MODULE_ID, 'main_Bayut_OFFPLAN_AGENCY_ID'),
+            ['text', 15]
+        ],
+        [
+            'main_Bayut_SECONDARY_AGENCY_ID',
+            Loc::getMessage($MODULE_ID . '_Bayut_SECONDARY_AGENCY_ID'),
+            Option::get($MODULE_ID, 'main_Bayut_SECONDARY_AGENCY_ID'),
+            ['text', 15]
+        ],
+        [
             'main_Bayut_Start_Deal_WF',
             Loc::getMessage($MODULE_ID . '_Bayut_Start_Deal_WF'),
             Option::get($MODULE_ID, '_Bayut_Start_Deal_WF'),

@@ -14,17 +14,245 @@ class FeedBayut extends Feed
 {
     public const UF_BAYUT_LOCATION_ID = 'UF_CRM_13_1762325631';
     public const UF_BAYUT_LOCATION_COORDINATES = 'UF_CRM_13_1794228636';
+    public const UF_BAYUT_LISTING_ID = 'UF_CRM_7_1773047782';
+    public const UF_BAYUT_USER_ID = 'UF_BAYUTID';
+    public const UF_BAYUT_USER_ID_OP = 'UF_BAYUTID_OP';
+    public const UF_BAYUT_USER_OP = 'UF_BAYUTOP';
 
+    protected static $token;
+    protected static $agencyId;
+    protected static $offplan = false;
     protected static $root;
     protected static $mask;
+    protected static $maskApi;
     protected static $furnmap;
     protected static $extraAmenities;
     protected static $userEmailCache = [];
     protected static $locationIdCache = [];
     protected static $fileArrayCache = [];
+    protected static $bayutXmlToBayutApiMap = [];
+    protected static $bayutCheckboxAmenitiesMap = [
+        // Bitrix Enum ID => Bayut Amenity ID
+        '360' => '72',
+        '361' => '31',
+        '362' => '3',
+        '363' => '4',
+        '364' => '26',
+        '365' => '28',
+        '366' => '64',
+        '367' => '63',
+        '368' => '7',
+        '369' => '8',
+        '370' => '73',
+        '371' => '29',
+        '372' => '9',
+        '373' => '6',
+        '374' => '10',
+        '375' => '67',
+        '376' => '12',
+        '377' => '19',
+        '378' => '20',
+        '379' => '22',
+        '380' => '30',
+        '381' => '33',
+        '382' => '34',
+        '383' => '65',
+        '384' => '24',
+        '385' => '36',
+        '386' => '5',
+        '387' => '61',
+        '388' => '37',
+        '389' => '23',
+        '390' => '41',
+        '391' => '42',
+        '392' => '27',
+        '393' => '62',
+        '394' => '17',
+        '395' => '66',
+        '396' => '43',
+        '397' => '70',
+        '398' => '71',
+        '399' => '45',
+        '400' => '11',
 
-    public function __construct()
+        // English Title (normalized to lowercase) => Bayut Amenity ID
+        '24 hours concierge' => '72',
+        'atm facility' => '31',
+        'balcony or terrace' => '3',
+        'barbeque area' => '4',
+        'broadband internet' => '26',
+        'business center' => '28',
+        'cafeteria or canteen' => '64',
+        'cctv security' => '63',
+        'centrally air-conditioned' => '7',
+        'central heating' => '8',
+        'cleaning services' => '73',
+        'conference room' => '29',
+        'day care center' => '9',
+        'double glazed windows' => '6',
+        'electricity backup' => '10',
+        'facilities for disabled' => '67',
+        'first aid medical center' => '12',
+        'freehold' => '19',
+        'furnished' => '20',
+        'gym or health club' => '22',
+        'intercom' => '30',
+        'jacuzzi' => '33',
+        'kids play area' => '34',
+        'laundry facility' => '65',
+        'laundry room' => '24',
+        'lawn or garden' => '36',
+        'lobby in building' => '5',
+        'maintenance staff' => '61',
+        'maids room' => '37',
+        'prayer room' => '23',
+        'reception/waiting room' => '41',
+        'sauna' => '42',
+        'satellite/cable tv' => '27',
+        'security staff' => '62',
+        'service elevators' => '17',
+        'shared kitchen' => '66',
+        'steam room' => '43',
+        'storage areas' => '70',
+        'study room' => '71',
+        'swimming pool' => '45',
+        'waste disposal' => '11',
+
+        // Slugs => Bayut Amenity ID
+        '24-hours-concierge' => '72',
+        'atm-facility' => '31',
+        'balcony-or-terrace' => '3',
+        'barbeque-area' => '4',
+        'broadband-internet' => '26',
+        'business-center' => '28',
+        'cafeteria-or-canteen' => '64',
+        'cctv-security' => '63',
+        'centrally-air-conditioned' => '7',
+        'central-heating' => '8',
+        'cleaning-services' => '73',
+        'conference-room' => '29',
+        'day-care-center' => '9',
+        'double-glazed-windows' => '6',
+        'electricity-backup' => '10',
+        'facilities-for-disabled' => '67',
+        'first-aid-medical-center' => '12',
+        'gym-or-health-club' => '22',
+        'kids-play-area' => '34',
+        'laundry-facility' => '65',
+        'laundry-room' => '24',
+        'lawn-or-garden' => '36',
+        'lobby-in-building' => '5',
+        'maintenance-staff' => '61',
+        'maids-room' => '37',
+        'prayer-room' => '23',
+        'receptionwaiting-room' => '41',
+        'satellitecable-tv' => '27',
+        'security-staff' => '62',
+        'service-elevators' => '17',
+        'shared-kitchen' => '66',
+        'steam-room' => '43',
+        'storage-areas' => '70',
+        'study-room' => '71',
+        'swimming-pool' => '45',
+        'waste-disposal' => '11',
+
+        // Arabic Titles => Bayut Amenity ID
+        'شرفة' => '3',
+        'مكان مخصص للشواء' => '4',
+        'ردهة استقبال' => '5',
+        'نوافذ زجاجية مزدوجة' => '6',
+        'نظام تبريد مركزي' => '7',
+        'تدفئة مركزية' => '8',
+        'مركز رعاية أطفال' => '9',
+        'نظام كهرباء احتياطي للطوارئ' => '10',
+        'مكبّ نفايات' => '11',
+        'مركز طبي' => '12',
+        'خدمات المصاعد' => '17',
+        'التملك الحر' => '19',
+        'مفروشة' => '20',
+        'معاد التسليم' => '22',
+        'المقدم' => '23',
+        'غرفة الغسيل' => '24',
+        'إنترنت' => '26',
+        'كابل قنوات تلفزيونية' => '27',
+        'مركز أعمال' => '28',
+        'غرفة اجتماعات' => '29',
+        'نظام اتصال داخلي' => '30',
+        'توفر أجهزة السحب الآلي' => '31',
+        'جاكوزي' => '33',
+        'منطقة لعب للأطفال' => '34',
+        'حديقة' => '36',
+        'غرفة خدم' => '37',
+        'غرفة استقبال /انتظار' => '41',
+        'ساونا' => '42',
+        'غرفة بخار' => '43',
+        'مسبح' => '45',
+        'خدمات صيانة' => '61',
+        'أمن و حماية' => '62',
+        'نظام كاميرات مراقبة' => '63',
+        'كافيتيريا' => '64',
+        'خدمات غسيل' => '65',
+        'مطبخ مشترك' => '66',
+        'تسهيلات لأصحاب الهمم' => '67',
+        'مناطق تخزين' => '70',
+        'غرفة دراسة' => '71',
+        'حراسة 24 ساعة' => '72',
+        'خدمات تنظيف' => '73',
+
+        // Direct Bayut IDs
+        '3' => '3',
+        '4' => '4',
+        '5' => '5',
+        '6' => '6',
+        '7' => '7',
+        '8' => '8',
+        '9' => '9',
+        '10' => '10',
+        '11' => '11',
+        '12' => '12',
+        '17' => '17',
+        '19' => '19',
+        '20' => '20',
+        '22' => '22',
+        '23' => '23',
+        '24' => '24',
+        '26' => '26',
+        '27' => '27',
+        '28' => '28',
+        '29' => '29',
+        '30' => '30',
+        '31' => '31',
+        '33' => '33',
+        '34' => '34',
+        '36' => '36',
+        '37' => '37',
+        '41' => '41',
+        '42' => '42',
+        '43' => '43',
+        '45' => '45',
+        '61' => '61',
+        '62' => '62',
+        '63' => '63',
+        '64' => '64',
+        '65' => '65',
+        '66' => '66',
+        '67' => '67',
+        '70' => '70',
+        '71' => '71',
+        '72' => '72',
+        '73' => '73',
+    ];
+
+    public function __construct(bool $offPlan = false)
     {
+        static::$offplan = $offPlan;
+        static::$token = $offPlan
+            ? Option::get('webmatrik.integrations', 'main_BayutDubizzle_OFFPLAN_API_KEY', '')
+            : Option::get('webmatrik.integrations', 'main_BayutDubizzle_SECONDARY_API_KEY', '');
+        static::$agencyId = $offPlan
+            ? Option::get('webmatrik.integrations', 'main_Bayut_OFFPLAN_AGENCY_ID', '')
+            : Option::get('webmatrik.integrations', 'main_Bayut_SECONDARY_AGENCY_ID', '');
+
         $server = Application::getInstance()->getContext()::getCurrent()->getServer();
         static::$root = $server->getDocumentRoot() . '/pub/feed';
         static::$mask = [
@@ -98,6 +326,54 @@ class FeedBayut extends Feed
             'semi-furnished' => 'Partly',
             'unfurnished' => 'No'
         ];
+
+        static::$maskApi = [
+            'TITLE' => 'title,en',
+            'UF_CRM_5_1752571265' => 'reference',
+            'UF_CRM_5_1752508269' => 'permit_number',
+            'UF_CRM_5_1752755567' => 'purpose',
+            'UF_CRM_5_1754561389' => 'category',
+            'UF_CRM_5_1752571276' => 'area',
+            'UF_CRM_5_1752569108' => 'plot_area',
+            'UF_CRM_5_1752508051' => 'bedrooms',
+            'UF_CRM_5_1752507949' => 'bathrooms',
+            'UF_CRM_5_1752508408' => 'description,en',
+            'UF_CRM_5_1752571489' => 'title,ar',
+            'UF_CRM_5_1752508464' => 'description,ar',
+            'UF_CRM_5_1752569908' => 'rental_details,rent_frequency',
+            'UF_CRM_5_1754555234' => 'price',
+            'UF_CRM_5_1752508563' => 'furnishing_status',
+            'UF_CRM_5_1752571194' => 'construction_status',
+            'UF_CRM_5_1754495503' => 'amenities',
+        ];
+
+        static::$bayutXmlToBayutApiMap = [
+            // Residential
+            'Apartment' => 'apartments',
+            'Duplex' => 'apartments',
+            'Loft Apartment' => 'apartments',
+            'Pent House' => 'penthouse',
+            'Hotel Apartment' => 'hotel-apartments',
+            'Villa' => 'villas',
+            'Townhouse' => 'townhouses',
+            'Residential Building' => 'residential-building',
+            'Residential Floor' => 'residential-floor',
+            'Residential Land' => 'residential-plots',
+
+            // Commercial
+            'Office' => 'offices',
+            'Shop' => 'shops',
+            'Warehouse' => 'warehouses',
+            'Factory' => 'factories',
+            'Labour Camp' => 'labour-camps',
+            'Commercial Building' => 'commercial-buildings',
+            'Commercial Floor' => 'commercial-floor',
+            'Commercial Land' => 'commercial-plots',
+
+            // Fallback
+            'Other Commercial' => 'commercial-properties',
+        ];
+
         parent::__construct();
     }
 
@@ -1670,7 +1946,7 @@ class FeedBayut extends Feed
         return is_string($response) ? $response : json_encode($response);
     }
 
-    public static function getHttpClient()
+    public static function getHttpClient(bool $problem = false)
     {
         $httpClient = new HttpClient([
             "socketTimeout" => 10,
@@ -1678,10 +1954,18 @@ class FeedBayut extends Feed
         ]);
 
         $httpClient->setHeader('Content-Type', 'application/json', true);
-        $httpClient->setHeader('Accept', 'application/json', true);
+        if (!$problem) {
+            $httpClient->setHeader('Accept', 'application/json', true);
+        } else {
+            $httpClient->setHeader('Accept', 'application/problem+json', true);
+        }
 
-        $apiKey = Option::get('webmatrik.integrations', 'main_BayutDubizzle_SECONDARY_API_KEY', '')
-            ?: Option::get('webmatrik.integrations', 'main_BayutDubizzle_OFFPLAN_API_KEY', '');
+        $httpClient->setHeader('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/114.0 Safari/537.36', true);
+
+        $apiKey = static::$token ?: (
+            Option::get('webmatrik.integrations', 'main_BayutDubizzle_SECONDARY_API_KEY', '')
+            ?: Option::get('webmatrik.integrations', 'main_BayutDubizzle_OFFPLAN_API_KEY', '')
+        );
         if (!empty($apiKey)) {
             $httpClient->setHeader('Authorization', 'Bearer ' . $apiKey, true);
         }
@@ -1983,5 +2267,541 @@ class FeedBayut extends Feed
 
         $endTimestamp = date('Y-m-d H:i:s');
         \Bitrix\Main\Diag\Debug::writeToFile("--- Bayut Location Sync finished --- {$endTimestamp}", '', $logFile);
+    }
+
+    private static function mapCategory($category)
+    {
+        $category = trim((string)$category);
+        return static::$bayutXmlToBayutApiMap[$category] ?? 'commercial-properties';
+    }
+
+    public static function formatAmenities($amenities): array
+    {
+        if (empty($amenities)) {
+            return [];
+        }
+
+        if (!is_array($amenities)) {
+            $amenities = [$amenities];
+        }
+
+        $result = [];
+        $seen = [];
+
+        foreach ($amenities as $item) {
+            $rawId = is_array($item) ? ($item['id'] ?? null) : $item;
+
+            if ($rawId === null || $rawId === '') {
+                continue;
+            }
+
+            $key = is_string($rawId) ? mb_strtolower(trim((string)$rawId)) : (string)$rawId;
+
+            if (isset(static::$bayutCheckboxAmenitiesMap[$key])) {
+                $bayutId = (string)static::$bayutCheckboxAmenitiesMap[$key];
+                if (!isset($seen[$bayutId])) {
+                    $seen[$bayutId] = true;
+                    $result[] = [
+                        'id' => $bayutId,
+                        'value' => 'true'
+                    ];
+                }
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Normalize a listing record from retrieveDate(..., 'Bayut_API') into the Bayut API payload.
+     */
+    private function prepareApiPayload(array $listingData): array
+    {
+        $listingData['purpose'] = strtolower((string)($listingData['purpose'] ?? '')) == 'buy' ? 'sale' : 'rent';
+        $listingData['category'] = self::mapCategory($listingData['category'] ?? '');
+
+        if (($listingData['rental_details']['rent_frequency'] ?? '') == 'sale') {
+            unset($listingData['rental_details']);
+        }
+        if (($listingData['furnishing_status'] ?? '') == 'semi-furnished') {
+            unset($listingData['furnishing_status']);
+        }
+        if (($listingData['bedrooms'] ?? '') == 'studio') {
+            $listingData['bedrooms'] = -1;
+        }
+        if (($listingData['bathrooms'] ?? '') == 'none') {
+            $listingData['bathrooms'] = 0;
+        }
+
+        $constructionStatus = $listingData['construction_status'] ?? '';
+        if ($constructionStatus == 'completed' || $constructionStatus == 'completed_primary') {
+            $listingData['construction_status'] = 'completed';
+        } elseif ($constructionStatus == 'off_plan' || $constructionStatus == 'off_plan_primary') {
+            $listingData['construction_status'] = 'under-construction';
+        } else {
+            unset($listingData['construction_status']);
+        }
+
+        $listingData['location_id'] = $listingData['location'] ?? null;
+        unset($listingData['location']);
+        $listingData['user_id'] = $listingData['assignedTo'] ?? null;
+        unset($listingData['assignedTo']);
+
+        $amenitiesRaw = $listingData['amenities'] ?? $listingData['Features'] ?? $listingData['UF_CRM_5_1754495503'] ?? [];
+        $listingData['amenities'] = self::formatAmenities($amenitiesRaw);
+
+        return $listingData;
+    }
+
+    public function getBayutUsers()
+    {
+        $logFile = 'bayut_user_sync.log';
+        $timestamp = date('Y-m-d H:i:s');
+        $accountType = static::$offplan ? 'Offplan' : 'Secondary';
+        \Bitrix\Main\Diag\Debug::writeToFile("--- Bayut User Sync Started ({$accountType}) --- {$timestamp}", '', $logFile);
+
+        $httpClient = self::getHttpClient();
+        $baseUrl = 'https://api.bayut.com/v1/users/';
+
+        $bayutUsers = [];
+        $page = 1;
+        $perPage = 100;
+
+        do {
+            $queryParams = [
+                'page'     => $page,
+                'per_page' => $perPage
+            ];
+            if (!empty(static::$agencyId)) {
+                $queryParams['agency_id'] = static::$agencyId;
+            }
+            $fullUrl = $baseUrl . '?' . http_build_query($queryParams);
+
+            \Bitrix\Main\Diag\Debug::writeToFile("Fetching Bayut page {$page}: {$fullUrl}", '', $logFile);
+
+            $response = $httpClient->get($fullUrl);
+            $status   = $httpClient->getStatus();
+
+            if ($status !== 200) {
+                \Bitrix\Main\Diag\Debug::writeToFile("API error on page {$page}, status: {$status}", '', $logFile);
+                break;
+            }
+
+            $data = json_decode($response, true);
+
+            if (empty($data['data'])) {
+                \Bitrix\Main\Diag\Debug::writeToFile("No more data on page {$page}", '', $logFile);
+                break;
+            }
+
+            foreach ($data['data'] as $item) {
+                $email = mb_strtolower(trim($item['contact']['email'] ?? ''));
+                if ($email && !empty($item['id'])) {
+                    $bayutUsers[$email] = [
+                        'BayutID' => $item['id'],
+                    ];
+                }
+            }
+
+            $page++;
+        } while (count($data['data']) === $perPage);
+
+        \Bitrix\Main\Diag\Debug::writeToFile('Total active Bayut users fetched: ' . count($bayutUsers), '', $logFile);
+
+        if (empty($bayutUsers)) {
+            \Bitrix\Main\Diag\Debug::writeToFile('No active users returned from Bayut API', '', $logFile);
+            \Bitrix\Main\Diag\Debug::writeToFile("--- Bayut User Sync Completed (no data) --- {$timestamp}", '', $logFile);
+            return;
+        }
+
+        $existingUserFields = static::getExistingUserFields([
+            static::UF_BAYUT_USER_ID,
+            static::UF_BAYUT_USER_OP,
+            static::UF_BAYUT_USER_ID_OP,
+        ]);
+
+        if (empty($existingUserFields)) {
+            \Bitrix\Main\Diag\Debug::writeToFile('No UF_BAYUT* user fields found on USER entity. Skipping Bitrix user update.', '', $logFile);
+            return;
+        }
+
+        $bitrixUsers = \Bitrix\Main\UserTable::getList([
+            'filter' => ['@EMAIL' => array_keys($bayutUsers)],
+            'select' => array_merge(['ID', 'EMAIL'], $existingUserFields)
+        ])->fetchAll();
+
+        \Bitrix\Main\Diag\Debug::writeToFile('Bitrix users to check: ' . count($bitrixUsers), '', $logFile);
+
+        $userObj = new \CUser;
+        $hasOpIdField = in_array(static::UF_BAYUT_USER_ID_OP, $existingUserFields, true);
+        $hasOpFlagField = in_array(static::UF_BAYUT_USER_OP, $existingUserFields, true);
+        $hasPrimaryField = in_array(static::UF_BAYUT_USER_ID, $existingUserFields, true);
+
+        foreach ($bitrixUsers as $user) {
+            $email       = mb_strtolower($user['EMAIL']);
+            $bayutData   = $bayutUsers[$email] ?? null;
+            $newBayutId  = $bayutData['BayutID'] ?? null;
+
+            if (!$newBayutId) {
+                continue;
+            }
+
+            if (static::$offplan && $hasOpIdField) {
+                if (!empty($user[static::UF_BAYUT_USER_ID_OP])) {
+                    continue;
+                }
+                $updateFields = [static::UF_BAYUT_USER_ID_OP => $newBayutId];
+                if ($hasOpFlagField) {
+                    $updateFields[static::UF_BAYUT_USER_OP] = 1;
+                }
+                $userObj->Update($user['ID'], $updateFields);
+                \Bitrix\Main\Diag\Debug::writeToFile("Added Offplan BayutID {$newBayutId} to {$email} (Bitrix ID: {$user['ID']})", '', $logFile);
+            } elseif ($hasPrimaryField) {
+                if (!empty($user[static::UF_BAYUT_USER_ID])) {
+                    continue;
+                }
+                $updateFields = [static::UF_BAYUT_USER_ID => $newBayutId];
+                if ($hasOpFlagField) {
+                    $updateFields[static::UF_BAYUT_USER_OP] = static::$offplan ? 1 : 0;
+                }
+                $userObj->Update($user['ID'], $updateFields);
+                \Bitrix\Main\Diag\Debug::writeToFile("Added BayutID {$newBayutId} to {$email} (Bitrix ID: {$user['ID']})", '', $logFile);
+            }
+        }
+
+        \Bitrix\Main\Diag\Debug::writeToFile("--- Bayut User Sync Completed ({$accountType}) --- {$timestamp}", '', $logFile);
+    }
+
+    public function sendListingDraft($lisId)
+    {
+        $filter = [
+            'ID' => $lisId,
+            '@UF_CRM_5_1752569141' => [1298, 1299, 1486, 1487] // bayut_offplan, dubizzle_offplan, bayut_sec, dubizzle_sec
+        ];
+        $data = static::retrieveDate($filter, 'Bayut_API');
+
+        if (!$data) {
+            throw new \Exception('No data for export. Please check portals field');
+        }
+
+        $payload = $this->prepareApiPayload(current($data));
+        $bayutId = $this->deliverListing($payload);
+        return $bayutId;
+    }
+
+    protected function deliverListing(array $data)
+    {
+        $httpClient = self::getHttpClient();
+
+        $dataj = json_encode($data, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
+        file_put_contents(__DIR__ . '/data-bayut.json', $dataj);
+        $response = $httpClient->post(
+            'https://api.bayut.com/v1/properties/',
+            $dataj
+        );
+
+        $status = $httpClient->getStatus();
+
+        if ($status == 200 || $status == 201) {
+            $responseData = json_decode($response, true);
+            \Bitrix\Main\Diag\Debug::writeToFile($responseData, "success exp " . date('Y-m-d H:i:s'), "bayutexport.log");
+            return $responseData['data']['id'];
+        } else {
+            \Bitrix\Main\Diag\Debug::writeToFile(
+                ['payload' => $data, 'response' => $response, 'status' => $status],
+                "error exp " . date('Y-m-d H:i:s'),
+                "bayutexport.log"
+            );
+            $parsedError = self::parseErrorMessage($response);
+            throw new \Exception('Error in creating listing. HTTP ' . $status . ': ' . $parsedError);
+        }
+    }
+
+    public function updateListing($bayutListingId, $lisId)
+    {
+        if (!$lisId || !$bayutListingId) {
+            throw new \Exception('Listing ID and Bayut Listing ID are required for update');
+        }
+
+        $httpClient = self::getHttpClient();
+
+        $filter = [
+            'ID' => $lisId,
+            '@UF_CRM_5_1752569141' => [1298, 1299, 1486, 1487]
+        ];
+        $data = static::retrieveDate($filter, 'Bayut_API');
+        if (!$data) {
+            throw new \Exception("No data found for Bitrix listing ID {$lisId}");
+        }
+
+        $payload = $this->prepareApiPayload(current($data));
+
+        $httpClient->query(
+            \Bitrix\Main\Web\HttpClient::HTTP_PUT,
+            "https://api.bayut.com/v1/properties/{$bayutListingId}",
+            json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT)
+        );
+
+        $status = $httpClient->getStatus();
+        $responseBody = $httpClient->getResult();
+
+        if ($status == 200 || $status == 204 || $status == 201) {
+            \Bitrix\Main\Diag\Debug::writeToFile(
+                ['bitrixId' => $lisId, 'bayutId' => $bayutListingId],
+                "Bayut Update SUCCESS " . date('Y-m-d H:i:s'),
+                "bayutexport.log"
+            );
+            return true;
+        }
+
+        $parsedError = self::parseErrorMessage($responseBody);
+        throw new \Exception("Failed to update listing. HTTP {$status}: {$parsedError}");
+    }
+
+    public function publishListing($listingId)
+    {
+        $httpClient = self::getHttpClient();
+
+        $url = "https://api.bayut.com/v1/properties/{$listingId}/products/attach";
+
+        $response = $httpClient->post($url, json_encode([
+            'portals' => ['bayut']
+        ]));
+
+        $status = $httpClient->getStatus();
+
+        if ($status === 200 || $status === 204) {
+            $responseData = $response ? json_decode($response, true) : [];
+            \Bitrix\Main\Diag\Debug::writeToFile(
+                ['listingId' => $listingId, 'action' => 'publish', 'response' => $responseData],
+                "Bayut Publish Success " . date('Y-m-d H:i:s'),
+                "bayutexport.log"
+            );
+            return true;
+        } else {
+            $error = json_decode($response, true);
+            $parsedError = self::parseErrorMessage($response);
+
+            \Bitrix\Main\Diag\Debug::writeToFile(
+                [
+                    'listingId' => $listingId,
+                    'action' => 'publish',
+                    'error' => $error,
+                    'status' => $status,
+                    'parsed_message' => $parsedError
+                ],
+                "Bayut Publish Failed " . date('Y-m-d H:i:s'),
+                "bayutexport.log"
+            );
+
+            throw new \Exception("Listing {$listingId} failed: " . $parsedError);
+        }
+    }
+
+    public function deleteListing($listingId)
+    {
+        $httpClient = self::getHttpClient();
+
+        $url = "https://api.bayut.com/v1/properties/{$listingId}";
+
+        $httpClient->query(
+            \Bitrix\Main\Web\HttpClient::HTTP_DELETE,
+            $url
+        );
+
+        $status = $httpClient->getStatus();
+        $response = $httpClient->getResult();
+
+        if ($status === 204 || $status === 200) {
+            \Bitrix\Main\Diag\Debug::writeToFile(
+                ['listingId' => $listingId, 'action' => 'delete'],
+                "Bayut Delete Success " . date('Y-m-d H:i:s'),
+                "bayutexport.log"
+            );
+            return true;
+        } else {
+            $error = json_decode($response, true);
+            \Bitrix\Main\Diag\Debug::writeToFile(
+                ['listingId' => $listingId, 'action' => 'delete', 'error' => $error, 'status' => $status],
+                "Bayut Delete Failed " . date('Y-m-d H:i:s'),
+                "bayutexport.log"
+            );
+            $parsedError = self::parseErrorMessage($response);
+            throw new \Exception("Failed to delete listing {$listingId}. HTTP {$status}: {$parsedError}");
+        }
+    }
+
+    public function validatePermit($listingId, $permitNumber)
+    {
+        $httpClient = self::getHttpClient();
+
+        $url = "https://api.bayut.com/v1/properties/{$listingId}/permit/validate";
+
+        $response = $httpClient->post($url, json_encode([
+            'permit_number' => $permitNumber
+        ]));
+
+        $status = $httpClient->getStatus();
+
+        if ($status === 200 || $status === 204) {
+            $responseData = $response ? json_decode($response, true) : [];
+            \Bitrix\Main\Diag\Debug::writeToFile(
+                ['listingId' => $listingId, 'action' => 'validatePermit', 'response' => $responseData],
+                "Bayut Validate Permit Success " . date('Y-m-d H:i:s'),
+                "bayutexport.log"
+            );
+            return true;
+        } else {
+            $error = json_decode($response, true);
+            \Bitrix\Main\Diag\Debug::writeToFile(
+                ['listingId' => $listingId, 'action' => 'validatePermit', 'error' => $error, 'status' => $status],
+                "Bayut Validate Permit Failed " . date('Y-m-d H:i:s'),
+                "bayutexport.log"
+            );
+            $parsedError = self::parseErrorMessage($response);
+            throw new \Exception("Failed to validate permit for listing {$listingId}. HTTP {$status}: {$parsedError}");
+        }
+    }
+
+    public function addBayutId()
+    {
+        $logFile = 'bayut_add_bayutid.log';
+        \Bitrix\Main\Diag\Debug::writeToFile('--- BayutID Backfill Started ---', '', $logFile);
+
+        $factory = \Bitrix\Crm\Service\Container::getInstance()->getFactory(static::$entityTypeId);
+        if (!$factory) {
+            throw new \Exception('Factory not found for listing entity');
+        }
+
+        $items = $factory->getItems([
+            'select' => ['ID', 'UF_CRM_5_1752571265', static::UF_BAYUT_LISTING_ID],
+            'order'  => ['ID' => 'ASC']
+        ]);
+
+        $bitrixListings = [];
+        foreach ($items as $item) {
+            $data = $item->getData();
+            if (empty($data[static::UF_BAYUT_LISTING_ID])) {
+                $bitrixListings[$data['ID']] = [
+                    'ID'        => $data['ID'],
+                    'REFERENCE' => $data['UF_CRM_5_1752571265']
+                ];
+            }
+        }
+
+        \Bitrix\Main\Diag\Debug::writeToFile('Bitrix listings without BayutID: ' . count($bitrixListings), '', $logFile);
+
+        if (empty($bitrixListings)) {
+            \Bitrix\Main\Diag\Debug::writeToFile('No listings to process.', '', $logFile);
+            return;
+        }
+
+        $bayutListings = $this->fetchBayutListings();
+
+        $bayutListingsByRef = [];
+        foreach ($bayutListings as $l) {
+            $bayutListingsByRef[$l['reference']] = $l['id'];
+        }
+
+        \Bitrix\Main\Diag\Debug::writeToFile('Bayut Listings: ' . count($bayutListings), '', $logFile);
+
+        foreach ($bitrixListings as $row) {
+            $bitrixId  = $row['ID'];
+            $reference = $row['REFERENCE'];
+
+            if (!$reference) {
+                \Bitrix\Main\Diag\Debug::writeToFile("Skipping $bitrixId – no reference", '', $logFile);
+                continue;
+            }
+
+            $bayutId = $bayutListingsByRef[$reference] ?? null;
+
+            if (!$bayutId) {
+                \Bitrix\Main\Diag\Debug::writeToFile("Not found at Bayut: $reference", '', $logFile);
+                continue;
+            }
+
+            $item = $factory->getItem($bitrixId);
+            $item->set(static::UF_BAYUT_LISTING_ID, $bayutId);
+
+            $op = $factory->getUpdateOperation($item)
+                ->disableCheckFields()
+                ->disableBizProc()
+                ->disableCheckAccess();
+
+            $res = $op->launch();
+
+            if ($res->isSuccess()) {
+                \Bitrix\Main\Diag\Debug::writeToFile("Updated Bitrix#$bitrixId with BayutID $bayutId", '', $logFile);
+            } else {
+                \Bitrix\Main\Diag\Debug::writeToFile(
+                    "Failed updating $bitrixId: " . implode('; ', $res->getErrorMessages()),
+                    '',
+                    $logFile
+                );
+            }
+        }
+
+        \Bitrix\Main\Diag\Debug::writeToFile('--- BayutID Backfill Completed ---', '', $logFile);
+    }
+
+    private function fetchBayutListings($draft = false)
+    {
+        $httpClient = self::getHttpClient();
+
+        $url = "https://api.bayut.com/v1/properties";
+
+        $list = [];
+        $page = 1;
+
+        do {
+            $query = http_build_query([
+                'page'     => $page,
+                'per_page' => 100,
+            ]);
+
+            $response = $httpClient->get($url . '?' . $query);
+            $status = $httpClient->getStatus();
+
+            if ($status !== 200) {
+                break;
+            }
+
+            $json = json_decode($response, true);
+
+            if (!empty($json['data'])) {
+                foreach ($json['data'] as $item) {
+                    if (!empty($item['reference'])) {
+                        $list[] = [
+                            'id'        => $item['id'],
+                            'reference' => $item['reference']
+                        ];
+                    }
+                }
+            }
+
+            $page = (!empty($json['data']) && count($json['data']) === 100) ? $page + 1 : null;
+        } while ($page);
+
+        return $list;
+    }
+
+    public function getListingId($reference)
+    {
+        $httpClient = self::getHttpClient();
+        $url = "https://api.bayut.com/v1/properties";
+        $query = http_build_query([
+            'reference' => $reference
+        ]);
+        $response = $httpClient->get($url . '?' . $query);
+        $status = $httpClient->getStatus();
+        if ($status === 200) {
+            $json = json_decode($response, true);
+            if (!empty($json['data'][0]['id'])) {
+                return $json['data'][0]['id'];
+            }
+        }
+
+        return null;
     }
 }
