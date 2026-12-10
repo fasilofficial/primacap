@@ -513,7 +513,13 @@ abstract class Feed
             if (!$photoarr || empty($photoarr['SRC'])) {
                 continue;
             }
-            $src = 'https://primocapitalcrm.ae' . $photoarr['SRC'];
+            $rawSrc = 'https://primocapitalcrm.ae' . $photoarr['SRC'];
+            $parsedUrl = parse_url($rawSrc);
+            $encodedPath = implode('/', array_map(
+                fn($segment) => rawurlencode(rawurldecode($segment)),
+                explode('/', $parsedUrl['path'] ?? '')
+            ));
+            $src = ($parsedUrl['scheme'] ?? 'https') . '://' . ($parsedUrl['host'] ?? 'primocapitalcrm.ae') . $encodedPath;
             if ($mode == 'bayut') {
                 $resarr[] = $src;
             } elseif ($mode == 'Pf') {
@@ -526,7 +532,7 @@ abstract class Feed
                 ];
             } elseif ($mode == 'Bayut_API') {
                 $resarr[] = [
-                    'title' => pathinfo($src, PATHINFO_FILENAME),
+                    'title' => pathinfo($rawSrc, PATHINFO_FILENAME),
                     'path' => $src,
                     'is_main' => ($first == $item)
                 ];
