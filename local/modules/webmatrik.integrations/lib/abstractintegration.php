@@ -27,6 +27,11 @@ abstract class AbstractIntegration implements Integration
     protected $wfid;
     protected $ofplanApikey;
     protected $secondaryApikey;
+    protected $bayutLeadOffplanKey;
+    protected $bayutLeadSecondaryKey;
+    protected $agentEmail;
+    protected $receiverNumber;
+    protected $branch;
     protected $clientnameuf;
     protected $clientphoneuf;
     protected $clientemailuf;
@@ -57,6 +62,8 @@ abstract class AbstractIntegration implements Integration
 
         $this->ofplanApikey = static::getModuleOption('main_BayutDubizzle_OFFPLAN_API_KEY', '');
         $this->secondaryApikey = static::getModuleOption('main_BayutDubizzle_SECONDARY_API_KEY', '');
+        $this->bayutLeadOffplanKey = static::getModuleOption('main_Bayut_Lead_OFFPLAN_API_KEY', '');
+        $this->bayutLeadSecondaryKey = static::getModuleOption('main_Bayut_Lead_SECONDARY_API_KEY', '');
 
         $this->pfproplinkuf = static::getModuleOption('main_Pf_Property_Link_UF', '');
         $this->pfproprefuf = static::getModuleOption('main_Pf_Property_Ref_UF', '');
@@ -147,17 +154,200 @@ abstract class AbstractIntegration implements Integration
         }
     }
 
+    public static function extractFirstPhoneNumber(?string $phone): string
+    {
+        if (empty($phone)) {
+            return '';
+        }
+
+        $phone = trim($phone);
+        if (str_contains($phone, ',')) {
+            $parts = explode(',', $phone);
+            $phone = trim($parts[0]);
+        }
+
+        return $phone;
+    }
+
+    protected function isIgnoredUserLogin(string $login): bool
+    {
+        return str_starts_with(strtolower(trim($login)), 'imconnector');
+    }
+
+    public function findBitrixUserByEmail(string $email): int
+    {
+        $email = trim(strtolower($email));
+        if (empty($email) || !str_contains($email, '@')) {
+            return 0;
+        }
+
+        try {
+            $users = \Bitrix\Main\UserTable::getList([
+                'select' => ['ID', 'LOGIN'],
+                'filter' => [
+                    '=ACTIVE' => 'Y',
+                    '=EMAIL'  => $email,
+                ],
+                'limit' => 5,
+            ])->fetchAll();
+
+            foreach ($users as $u) {
+                if ($this->isIgnoredUserLogin((string)($u['LOGIN'] ?? ''))) {
+                    continue;
+                }
+                if (!empty($u['ID'])) {
+                    return (int)$u['ID'];
+                }
+            }
+        } catch (\Throwable $e) {
+            \Bitrix\Main\Diag\Debug::writeToFile(
+                ['email' => $email, 'error' => $e->getMessage()],
+                'findBitrixUserByEmail Error ' . date('Y-m-d H:i:s'),
+                'bayutdubizzlepull.log'
+            );
+        }
+
+        return 0;
+    }
+
+    public function findBitrixUserByPhone(string $phone): int
+    {
+        $rawPhone = static::extractFirstPhoneNumber($phone);
+        $cleanDigits = preg_replace('/[^0-9]/', '', $rawPhone);
+        if (empty($cleanDigits) || strlen($cleanDigits) < 7) {
+            return 0;
+        }
+
+        $searchSnippet = strlen($cleanDigits) >= 9 ? substr($cleanDigits, -9) : $cleanDigits;
+
+        try {
+            $users = \Bitrix\Main\UserTable::getList([
+                'select' => ['ID', 'LOGIN', 'WORK_PHONE', 'PERSONAL_MOBILE', 'PERSONAL_PHONE'],
+                'filter' => [
+                    '=ACTIVE' => 'Y',
+                    [
+                        'LOGIC' => 'OR',
+                        ['!=WORK_PHONE' => false],
+                        ['!=PERSONAL_MOBILE' => false],
+                        ['!=PERSONAL_PHONE' => false],
+                    ],
+                ],
+            ])->fetchAll();
+
+            foreach ($users as $u) {
+                if ($this->isIgnoredUserLogin((string)($u['LOGIN'] ?? ''))) {
+                    continue;
+                }
+
+                $workDigits     = preg_replace('/[^0-9]/', '', (string)($u['WORK_PHONE'] ?? ''));
+                $mobileDigits   = preg_replace('/[^0-9]/', '', (string)($u['PERSONAL_MOBILE'] ?? ''));
+                $personalDigits = preg_replace('/[^0-9]/', '', (string)($u['PERSONAL_PHONE'] ?? ''));
+
+                foreach (array_filter([$workDigits, $mobileDigits, $personalDigits]) as $userDigits) {
+                    if (
+                        $userDigits === $cleanDigits ||
+                        (strlen($userDigits) >= 9 && substr($userDigits, -9) === $searchSnippet)
+                    ) {
+                        return (int)$u['ID'];
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            \Bitrix\Main\Diag\Debug::writeToFile(
+                ['phone' => $phone, 'error' => $e->getMessage()],
+                'findBitrixUserByPhone Error ' . date('Y-m-d H:i:s'),
+                'bayutdubizzlepull.log'
+            );
+        }
+
+        return 0;
+    }
+
+    public function findBitrixUserByListingReference(string $reference): int
+    {
+        $reference = trim($reference);
+        if (empty($reference)) {
+            return 0;
+        }
+
+        try {
+            if (\Bitrix\Main\Loader::includeModule('crm')) {
+                $factory = \Bitrix\Crm\Service\Container::getInstance()->getFactory(1036);
+                if ($factory) {
+                    $items = $factory->getItems([
+                        'select' => ['ID', 'ASSIGNED_BY_ID'],
+                        'filter' => [
+                            'LOGIC' => 'OR',
+                            ['=UF_CRM_5_1752571265' => $reference],
+                            ['=UF_CRM_5_1752571265' => strtoupper($reference)],
+                            ['=UF_CRM_5_1752571265' => strtolower($reference)],
+                        ],
+                        'limit' => 1,
+                    ]);
+                    if (!empty($items)) {
+                        $item = current($items);
+                        $assignedId = (int)$item->getAssignedById();
+                        if ($assignedId > 0) {
+                            return $assignedId;
+                        }
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            \Bitrix\Main\Diag\Debug::writeToFile(
+                ['reference' => $reference, 'error' => $e->getMessage()],
+                'findBitrixUserByListingReference Error ' . date('Y-m-d H:i:s'),
+                'bayutdubizzlepull.log'
+            );
+        }
+
+        return 0;
+    }
+
+    protected function resolveAssignedUserId(): int
+    {
+        if (!empty($this->agentEmail)) {
+            $id = $this->findBitrixUserByEmail((string)$this->agentEmail);
+            if ($id > 0) {
+                return $id;
+            }
+        }
+
+        if (!empty($this->receiverNumber)) {
+            $id = $this->findBitrixUserByPhone((string)$this->receiverNumber);
+            if ($id > 0) {
+                return $id;
+            }
+        }
+
+        $ref = trim((string)($this->proprefufval ?: $this->pfproprefufval));
+        if (!empty($ref)) {
+            $id = $this->findBitrixUserByListingReference($ref);
+            if ($id > 0) {
+                return $id;
+            }
+        }
+
+        return !empty($this->assigned) ? (int)$this->assigned : 1;
+    }
+
     public function createDeal(string $type = 'WA')
     {
-        // Skip if deal already exists for this lead ID
-        if (!empty($this->leadid) && $this->dealExistsForLeadId($this->leadid)) {
-            return;
+        static $processedLeadIds = [];
+
+        // Skip if deal already exists for this lead ID (in current run or in CRM)
+        if (!empty($this->leadid)) {
+            if (isset($processedLeadIds[$this->leadid]) || $this->dealExistsForLeadId($this->leadid)) {
+                return;
+            }
+            $processedLeadIds[$this->leadid] = true;
         }
 
         // Determine contact search method and workflow to use
         $isPf = in_array($type, ['pf_email', 'pf_phone', 'WA']);
+        $assignedId = $isPf ? 1 : $this->resolveAssignedUserId();
 
-        if (in_array($type, ['WA', 'pf_phone', 'phone'])) {
+        if (in_array($type, ['WA', 'pf_phone', 'phone', 'whatsapp'])) {
             $search = 'phone';
         } else {
             $search = 'email';
@@ -179,7 +369,7 @@ abstract class AbstractIntegration implements Integration
             'CONTACT_ID'     => $targetcontact,
             'CONTACT_IDS'    => [$targetcontact],
             'OPENED'         => 'Y',
-            'ASSIGNED_BY_ID' => 1,
+            'ASSIGNED_BY_ID' => $assignedId,
             'SOURCE_ID'      => $this->source,
             $this->leadiduf  => $this->leadid,
         ];
@@ -220,15 +410,68 @@ abstract class AbstractIntegration implements Integration
             ]);
         } elseif ($type === 'email') {
             // Bayut email
-            $entityFields = array_merge($baseFields, [
+            $bayutFields = [
                 $this->proprefuf => $this->proprefufval,
-                'COMMENTS'      => $this->comment,
-            ]);
+                'COMMENTS'       => $this->comment,
+            ];
+            if (!empty($this->proplinkuf) && !empty($this->proplinkufval)) {
+                $bayutFields[$this->proplinkuf] = $this->proplinkufval;
+            }
+            if (!empty($this->clientnameuf) && !empty($this->name)) {
+                $bayutFields[$this->clientnameuf] = $this->name;
+            }
+            if (!empty($this->clientphoneuf) && !empty($this->phone)) {
+                $bayutFields[$this->clientphoneuf] = $this->phone;
+            }
+            if (!empty($this->clientemailuf) && !empty($this->email)) {
+                $bayutFields[$this->clientemailuf] = $this->email;
+            }
+            unset($bayutFields['']);
+            $entityFields = array_merge($baseFields, $bayutFields);
         } elseif ($type === 'phone') {
             // Bayut phone
-            $entityFields = array_merge($baseFields, [
+            $bayutFields = [
                 $this->proprefuf => $this->proprefufval,
-            ]);
+            ];
+            if (!empty($this->clientnameuf) && !empty($this->name)) {
+                $bayutFields[$this->clientnameuf] = $this->name;
+            }
+            if (!empty($this->clientphoneuf) && !empty($this->phone)) {
+                $bayutFields[$this->clientphoneuf] = $this->phone;
+            }
+            if (!empty($this->clientemailuf) && !empty($this->email)) {
+                $bayutFields[$this->clientemailuf] = $this->email;
+            }
+            if (!empty($this->comment)) {
+                $bayutFields['COMMENTS'] = $this->comment;
+            }
+            unset($bayutFields['']);
+            $entityFields = array_merge($baseFields, $bayutFields);
+        } elseif ($type === 'whatsapp') {
+            // Bayut WhatsApp
+            $bayutFields = [
+                $this->proprefuf => $this->proprefufval,
+            ];
+            if (!empty($this->proplinkuf) && !empty($this->proplinkufval)) {
+                $bayutFields[$this->proplinkuf] = $this->proplinkufval;
+            }
+            if (!empty($this->contactlinkuf) && !empty($this->contactlinkval)) {
+                $bayutFields[$this->contactlinkuf] = $this->contactlinkval;
+            }
+            if (!empty($this->clientnameuf) && !empty($this->name)) {
+                $bayutFields[$this->clientnameuf] = $this->name;
+            }
+            if (!empty($this->clientphoneuf) && !empty($this->phone)) {
+                $bayutFields[$this->clientphoneuf] = $this->phone;
+            }
+            if (!empty($this->clientemailuf) && !empty($this->email)) {
+                $bayutFields[$this->clientemailuf] = $this->email;
+            }
+            if (!empty($this->comment)) {
+                $bayutFields['COMMENTS'] = $this->comment;
+            }
+            unset($bayutFields['']);
+            $entityFields = array_merge($baseFields, $bayutFields);
         }
 
         $entityObject = new \CCrmDeal(false);
@@ -382,25 +625,29 @@ abstract class AbstractIntegration implements Integration
     {
         switch ($branch) {
             case 'offplan':
-                return $this->ofplanApikey;
+                return $this->bayutLeadOffplanKey ?: $this->ofplanApikey;
             case 'secondary':
-                return $this->secondaryApikey;
+                return $this->bayutLeadSecondaryKey ?: $this->secondaryApikey;
+            default:
+                return $this->bayutLeadSecondaryKey ?: $this->bayutLeadOffplanKey;
         }
     }
     /**
      * @param $type
      * @param $url
-     * @return array
+     * @param string $branch
+     * @param array $extraParams
+     * @return array|null
      */
-    protected function sendCurlRequest($type, $url, $branch)
+    protected function sendCurlRequest($type, $url, string $branch = 'offplan', array $extraParams = [])
     {
         try {
-            $date = date('Y-m-d H:i:s', strtotime('-1 minutes'));
+            $date = date('Y-m-d H:i:s', strtotime('-24 hours'));
 
-            // Testing
-            $date = '2024-06-01 00:00:00';
-
-            $url = $url . '?type=' . $type . '&timestamp=' . $date;
+            $url = $url . '?type=' . urlencode($type) . '&timestamp=' . urlencode($date);
+            foreach ($extraParams as $key => $val) {
+                $url .= '&' . urlencode($key) . '=' . urlencode((string)$val);
+            }
 
             $apiKey = $this->getApiKey($branch);
 

@@ -6,11 +6,62 @@ class Agent
 {
     public static function fetchLeads()
     {
-        $obj = new BayutEmail();
-        $obj->fetchEmailLeads();
+        return self::fetchBayutAllLeads();
+    }
 
-        $obj = new BayutCalls();
-        $obj->fetchPhoneLeads();
+    public static function fetchBayutAllLeads()
+    {
+        self::fetchBayutEmailLeads();
+        self::fetchBayutCallLeads();
+        self::fetchBayutWhatsappLeads();
+
+        return '\\' . __METHOD__ . '();';
+    }
+
+    public static function fetchBayutEmailLeads()
+    {
+        try {
+            $obj = new BayutEmail();
+            $obj->fetchEmailLeads();
+        } catch (\Throwable $e) {
+            \Bitrix\Main\Diag\Debug::writeToFile(
+                $e->getMessage(),
+                'BayutEmail Error ' . date('Y-m-d H:i:s'),
+                'bayutdubizzlepull.log'
+            );
+        }
+
+        return '\\' . __METHOD__ . '();';
+    }
+
+    public static function fetchBayutCallLeads()
+    {
+        try {
+            $obj = new BayutCalls();
+            $obj->fetchPhoneLeads();
+        } catch (\Throwable $e) {
+            \Bitrix\Main\Diag\Debug::writeToFile(
+                $e->getMessage(),
+                'BayutCalls Error ' . date('Y-m-d H:i:s'),
+                'bayutdubizzlepull.log'
+            );
+        }
+
+        return '\\' . __METHOD__ . '();';
+    }
+
+    public static function fetchBayutWhatsappLeads()
+    {
+        try {
+            $obj = new BayutWhatsapp();
+            $obj->fetchWhatsappLeads();
+        } catch (\Throwable $e) {
+            \Bitrix\Main\Diag\Debug::writeToFile(
+                $e->getMessage(),
+                'BayutWhatsapp Error ' . date('Y-m-d H:i:s'),
+                'bayutdubizzlepull.log'
+            );
+        }
 
         return '\\' . __METHOD__ . '();';
     }

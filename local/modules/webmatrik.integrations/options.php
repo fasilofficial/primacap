@@ -147,6 +147,18 @@ $arAllOptions = [
             ['text', 15]
         ],
         [
+            'main_Bayut_Lead_OFFPLAN_API_KEY',
+            Loc::getMessage($MODULE_ID . '_Bayut_Lead_OFFPLAN_API_KEY'),
+            Option::get($MODULE_ID, 'main_Bayut_Lead_OFFPLAN_API_KEY'),
+            ['text', 40]
+        ],
+        [
+            'main_Bayut_Lead_SECONDARY_API_KEY',
+            Loc::getMessage($MODULE_ID . '_Bayut_Lead_SECONDARY_API_KEY'),
+            Option::get($MODULE_ID, 'main_Bayut_Lead_SECONDARY_API_KEY'),
+            ['text', 40]
+        ],
+        [
             'main_Bayut_Start_Deal_WF',
             Loc::getMessage($MODULE_ID . '_Bayut_Start_Deal_WF'),
             Option::get($MODULE_ID, '_Bayut_Start_Deal_WF'),

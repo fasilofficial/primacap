@@ -10,6 +10,11 @@ class BayutCalls extends AbstractIntegration
     protected $url;
     protected $method;
 
+    protected static array $branches = [
+        'offplan',
+        'secondary',
+    ];
+
     public function __construct()
     {
         parent::__construct();
@@ -20,49 +25,97 @@ class BayutCalls extends AbstractIntegration
 
     public function fetchPhoneLeads()
     {
-        try {
-            $data = $this->sendCurlRequest($this->method, $this->url);
-        } catch (\Throwable $e) {
-            \Bitrix\Main\Diag\Debug::writeToFile(
-                $e->getMessage(),
-                'BayutCalls API Error ' . date('Y-m-d H:i:s'),
-                'bayutdubizzlepull.log'
-            );
-            return;
-        }
+        foreach (self::$branches as $branch) {
+            $this->branch = $branch;
 
-        if (empty($data) || !is_array($data)) {
-            \Bitrix\Main\Diag\Debug::writeToFile(
-                $data,
-                'BayutCalls Empty/Invalid Response ' . date('Y-m-d H:i:s'),
-                'bayutdubizzlepull.log'
-            );
-            return;
-        }
-
-        \Bitrix\Main\Diag\Debug::writeToFile(
-            $data,
-            'BayutCalls Response ' . date('Y-m-d H:i:s'),
-            'bayutdubizzlepull.log'
-        );
-
-        foreach ($data as $value) {
             try {
-                $this->phone   = $value['caller_number'] ?? '';
-                $this->comment = $value['call_recordingurl'] ?? '';
-                $this->title   = 'BayutCall_' . ($this->phone ?: 'Unknown');
-
-                $this->createDeal('phone');
+                $data = $this->sendCurlRequest($this->method, $this->url, $branch);
             } catch (\Throwable $e) {
                 \Bitrix\Main\Diag\Debug::writeToFile(
-                    [
-                        'error'     => $e->getMessage(),
-                        'call_data' => $value
-                    ],
-                    'BayutCalls Deal Create Error ' . date('Y-m-d H:i:s'),
+                    $e->getMessage(),
+                    "BayutCalls API Error [{$branch}] " . date('Y-m-d H:i:s'),
                     'bayutdubizzlepull.log'
                 );
                 continue;
+            }
+
+            if (empty($data) || !is_array($data)) {
+                \Bitrix\Main\Diag\Debug::writeToFile(
+                    $data,
+                    "BayutCalls Empty/Invalid Response [{$branch}] " . date('Y-m-d H:i:s'),
+                    'bayutdubizzlepull.log'
+                );
+                continue;
+            }
+
+            \Bitrix\Main\Diag\Debug::writeToFile(
+                $data,
+                "BayutCalls Response [{$branch}] " . date('Y-m-d H:i:s'),
+                'bayutdubizzlepull.log'
+            );
+
+            foreach ($data as $value) {
+                try {
+                    $this->receiverNumber = static::extractFirstPhoneNumber($value['receiver_number'] ?? '');
+                    $this->leadid         = $value['lead_id'] ?? $value['call_log_id'] ?? '';
+                    $this->agentEmail     = $value['agent_details']['email'] ?? $value['agent_email'] ?? $value['agent']['email'] ?? '';
+                    $this->phone          = $value['caller_number'] ?? $value['client_phone'] ?? $value['phone'] ?? '';
+                    $this->name           = $value['caller_name'] ?? $value['client_name'] ?? $value['name'] ?? '';
+                    $this->email          = $value['client_email'] ?? $value['email'] ?? '';
+
+                    $cleanPhone = preg_replace('/[^0-9]/', '', (string)$this->phone);
+                    $cleanEmail = trim((string)$this->email);
+                    if (strlen($cleanPhone) < 7 && (empty($cleanEmail) || !str_contains($cleanEmail, '@'))) {
+                        continue;
+                    }
+
+                    $this->proprefufval = $value['listing_reference'] ?? $value['property_reference'] ?? '';
+
+                    $commentParts = [];
+                    if (!empty($value['call_status'])) {
+                        $commentParts[] = 'Call Status: ' . ucfirst($value['call_status']);
+                    }
+                    if (!empty($value['call_total_duration'])) {
+                        $commentParts[] = 'Total Duration: ' . $value['call_total_duration'];
+                    }
+                    if (!empty($value['call_connected_duration'])) {
+                        $commentParts[] = 'Connected Duration: ' . $value['call_connected_duration'];
+                    }
+                    if (!empty($value['caller_number'])) {
+                        $commentParts[] = 'Caller: ' . $value['caller_number'];
+                    }
+                    if (!empty($this->receiverNumber)) {
+                        $commentParts[] = 'Receiver: ' . $this->receiverNumber;
+                    }
+                    if (!empty($value['proxy_number'])) {
+                        $commentParts[] = 'Proxy: ' . $value['proxy_number'];
+                    }
+                    if (!empty($value['call_recordingurl']) && $value['call_recordingurl'] !== 'None') {
+                        $commentParts[] = 'Recording: ' . $value['call_recordingurl'];
+                    }
+                    if (!empty($value['date']) || !empty($value['time'])) {
+                        $dateTime = trim(($value['date'] ?? '') . ' ' . ($value['time'] ?? ''));
+                        $commentParts[] = 'Call Time: ' . $dateTime;
+                    }
+
+                    $this->comment = implode("\n", $commentParts);
+                    $this->title   = 'BayutCall_' . ($this->phone ?: ($this->name ?: 'Unknown'));
+                    if (empty($this->leadid)) {
+                        $this->leadid = 'bayut_phone_' . md5(($this->phone ?: '') . '|' . ($value['date'] ?? '') . '|' . ($value['time'] ?? '') . '|' . $this->proprefufval);
+                    }
+
+                    $this->createDeal('phone');
+                } catch (\Throwable $e) {
+                    \Bitrix\Main\Diag\Debug::writeToFile(
+                        [
+                            'error'     => $e->getMessage(),
+                            'call_data' => $value
+                        ],
+                        "BayutCalls Deal Create Error [{$branch}] " . date('Y-m-d H:i:s'),
+                        'bayutdubizzlepull.log'
+                    );
+                    continue;
+                }
             }
         }
     }
