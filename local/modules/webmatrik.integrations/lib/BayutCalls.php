@@ -69,7 +69,20 @@ class BayutCalls extends AbstractIntegration
                         continue;
                     }
 
-                    $this->proprefufval = $value['listing_reference'] ?? $value['property_reference'] ?? '';
+                    $this->proprefufval  = $value['listing_reference'] ?? $value['property_reference'] ?? '';
+                    $this->recordingUrl  = (!empty($value['call_recordingurl']) && $value['call_recordingurl'] !== 'None')
+                        ? trim((string)$value['call_recordingurl'])
+                        : '';
+                    $this->callStartDate = trim(($value['date'] ?? '') . ' ' . ($value['time'] ?? ''));
+                    $this->callStatus    = strtolower((string)($value['call_status'] ?? ''));
+
+                    $durationStr = (string)($value['call_connected_duration'] ?? $value['call_total_duration'] ?? '');
+                    $this->callDuration = 0;
+                    if (preg_match('/^(\d+):(\d+):(\d+)$/', trim($durationStr), $dm)) {
+                        $this->callDuration = ((int)$dm[1] * 3600) + ((int)$dm[2] * 60) + (int)$dm[3];
+                    } elseif (is_numeric($durationStr)) {
+                        $this->callDuration = (int)$durationStr;
+                    }
 
                     $commentParts = [];
                     if (!empty($value['call_status'])) {

@@ -32,6 +32,10 @@ abstract class AbstractIntegration implements Integration
     protected $agentEmail;
     protected $receiverNumber;
     protected $branch;
+    protected $recordingUrl = '';
+    protected $callDuration = 0;
+    protected $callStartDate = '';
+    protected $callStatus = '';
     protected $clientnameuf;
     protected $clientphoneuf;
     protected $clientemailuf;
@@ -366,13 +370,15 @@ abstract class AbstractIntegration implements Integration
             'CATEGORY_ID'    => 2,
             'CLOSED'         => 'N',
             'TYPE_ID'        => 'SALE',
-            'CONTACT_ID'     => $targetcontact,
-            'CONTACT_IDS'    => [$targetcontact],
             'OPENED'         => 'Y',
             'ASSIGNED_BY_ID' => $assignedId,
             'SOURCE_ID'      => $this->source,
             $this->leadiduf  => $this->leadid,
         ];
+        if (!empty($targetcontact)) {
+            $baseFields['CONTACT_ID'] = $targetcontact;
+            $baseFields['CONTACT_IDS'] = [$targetcontact];
+        }
 
         if ($type === 'WA') {
             $entityFields = array_merge($baseFields, [
@@ -514,7 +520,17 @@ abstract class AbstractIntegration implements Integration
                     'BINDINGS' => [['ENTITY_TYPE_ID' => \CCrmOwnerType::Deal, 'ENTITY_ID' => $entityId]]
                 ]);
             }
+
+            // Register, finish, and attach call recording to Deal timeline
+            if ($type === 'phone' && !empty($this->recordingUrl)) {
+                $this->registerAndAttachCallRecording((int)$entityId, (int)$assignedId);
+            }
         } else {
+            \Bitrix\Main\Diag\Debug::writeToFile(
+                ['error' => $entityObject->LAST_ERROR, 'fields' => $entityFields],
+                'Deal Create Error ' . date('Y-m-d H:i:s'),
+                'bayutdubizzlepull.log'
+            );
             print_r($entityObject->LAST_ERROR);
         }
     }
@@ -560,42 +576,153 @@ abstract class AbstractIntegration implements Integration
 
     protected function addContact($type)
     {
-        if ($type == 'email') {
-            $fm = [
-                "PHONE" => [
-                    "n0" => [
-                        "VALUE"      => $this->phone,
-                        "VALUE_TYPE" => "WORK",
-                    ]
-                ],
-                "EMAIL" => [
-                    "n0" => [
-                        "VALUE"      => $this->email,
-                        "VALUE_TYPE" => "WORK",
-                    ]
-                ],
-            ];
-        } else {
-            $fm = [
-                "PHONE" => [
-                    "n0" => [
-                        "VALUE"      => $this->phone,
-                        "VALUE_TYPE" => "WORK",
-                    ]
+        $contactName = trim((string)$this->name);
+        if (empty($contactName) || $contactName === '.') {
+            $contactName = !empty($this->phone) ? 'Bayut Client (' . $this->phone . ')' : 'Bayut Client';
+        }
+
+        $fm = [];
+        if (!empty($this->phone)) {
+            $fm["PHONE"] = [
+                "n0" => [
+                    "VALUE"      => trim((string)$this->phone),
+                    "VALUE_TYPE" => "WORK",
                 ]
             ];
         }
+        if ($type == 'email' && !empty($this->email)) {
+            $fm["EMAIL"] = [
+                "n0" => [
+                    "VALUE"      => trim((string)$this->email),
+                    "VALUE_TYPE" => "WORK",
+                ]
+            ];
+        }
+
         $contactFields = [
-            'NAME'           => $this->name,
+            'NAME'           => $contactName,
             "FM"             => $fm,
             "OPENED"         => "Y",
-            "ASSIGNED_BY_ID" => $this->assigned,
+            "ASSIGNED_BY_ID" => $this->resolveAssignedUserId(),
             "SOURCE_ID"      => $this->source
         ];
         $contactEntity = new \CCrmContact(false);
-        $contactId = $contactEntity->Add($contactFields);
+        $contactId = $contactEntity->Add($contactFields, true, [
+            'DISABLE_USER_FIELD_CHECK'          => true,
+            'DISABLE_REQUIRED_USER_FIELD_CHECK' => true,
+            'CHECK_PERMISSIONS'                 => 'N',
+        ]);
 
-        return isset($contactId) ? $contactId : false;
+        if (!$contactId) {
+            \Bitrix\Main\Diag\Debug::writeToFile(
+                ['error' => $contactEntity->LAST_ERROR, 'fields' => $contactFields],
+                'Contact Create Error ' . date('Y-m-d H:i:s'),
+                'bayutdubizzlepull.log'
+            );
+            return false;
+        }
+
+        return (int)$contactId;
+    }
+
+    /**
+     * Register an external call on the Deal, finish it, and attach the recording URL to the timeline.
+     */
+    protected function registerAndAttachCallRecording(int $dealId, int $assignedId): void
+    {
+        try {
+            if (!\Bitrix\Main\Loader::includeModule('voximplant')) {
+                return;
+            }
+
+            $callUserId = $assignedId > 0 ? $assignedId : 1;
+            $userRow = \Bitrix\Main\UserTable::getRow([
+                'select' => ['ID'],
+                'filter' => ['=ID' => $callUserId, '=ACTIVE' => 'Y', '=IS_REAL_USER' => 'Y'],
+            ]);
+            if (!$userRow) {
+                $callUserId = 1;
+            }
+
+            $startDateObj = !empty($this->callStartDate)
+                ? \Bitrix\Main\Type\DateTime::createFromPhp(new \DateTime($this->callStartDate))
+                : new \Bitrix\Main\Type\DateTime();
+
+            $registerFields = [
+                'USER_ID'         => $callUserId,
+                'PHONE_NUMBER'    => (string)$this->phone,
+                'LINE_NUMBER'     => (string)$this->receiverNumber,
+                'TYPE'            => 2, // Incoming call
+                'CALL_START_DATE' => $startDateObj,
+                'CRM_CREATE'      => 0,
+                'CRM_ENTITY_TYPE' => 'DEAL',
+                'CRM_ENTITY_ID'   => $dealId,
+                'SHOW'            => 0,
+                'REST_APP_ID'     => 'webmatrik.integrations',
+            ];
+            if (!empty($this->leadid)) {
+                $registerFields['EXTERNAL_CALL_ID'] = (string)$this->leadid;
+            }
+
+            $regRes = \Bitrix\Voximplant\Rest\Helper::registerExternalCall($registerFields);
+            if (!$regRes->isSuccess()) {
+                \Bitrix\Main\Diag\Debug::writeToFile(
+                    ['dealId' => $dealId, 'errors' => $regRes->getErrorMessages()],
+                    'Telephony registerExternalCall Error ' . date('Y-m-d H:i:s'),
+                    'bayutdubizzlepull.log'
+                );
+                return;
+            }
+
+            $regData = $regRes->getData();
+            $callId = $regData['CALL_ID'] ?? '';
+            if (empty($callId)) {
+                return;
+            }
+
+            $statusCode = ($this->callStatus === 'connected' || $this->callDuration > 0) ? '200' : '304';
+            $finishRes = \Bitrix\Voximplant\Rest\Helper::finishExternalCall([
+                'CALL_ID'     => $callId,
+                'USER_ID'     => $callUserId,
+                'DURATION'    => (int)$this->callDuration,
+                'STATUS_CODE' => $statusCode,
+            ]);
+
+            if (!$finishRes->isSuccess()) {
+                \Bitrix\Main\Diag\Debug::writeToFile(
+                    ['dealId' => $dealId, 'callId' => $callId, 'errors' => $finishRes->getErrorMessages()],
+                    'Telephony finishExternalCall Error ' . date('Y-m-d H:i:s'),
+                    'bayutdubizzlepull.log'
+                );
+                return;
+            }
+
+            $attachRes = \Bitrix\Voximplant\Rest\Helper::attachRecordWithUrl(
+                $callId,
+                $this->recordingUrl,
+                'bayut_call_' . $dealId . '.mp3'
+            );
+
+            if (!$attachRes->isSuccess()) {
+                \Bitrix\Main\Diag\Debug::writeToFile(
+                    ['dealId' => $dealId, 'callId' => $callId, 'url' => $this->recordingUrl, 'errors' => $attachRes->getErrorMessages()],
+                    'Telephony attachRecordWithUrl Error ' . date('Y-m-d H:i:s'),
+                    'bayutdubizzlepull.log'
+                );
+            } else {
+                \Bitrix\Main\Diag\Debug::writeToFile(
+                    ['dealId' => $dealId, 'callId' => $callId],
+                    'Telephony Call Recording Attached ' . date('Y-m-d H:i:s'),
+                    'bayutdubizzlepull.log'
+                );
+            }
+        } catch (\Throwable $e) {
+            \Bitrix\Main\Diag\Debug::writeToFile(
+                ['dealId' => $dealId, 'error' => $e->getMessage()],
+                'Telephony Exception ' . date('Y-m-d H:i:s'),
+                'bayutdubizzlepull.log'
+            );
+        }
     }
 
     /**
