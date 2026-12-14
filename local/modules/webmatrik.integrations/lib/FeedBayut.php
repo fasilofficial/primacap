@@ -2016,12 +2016,22 @@ class FeedBayut extends Feed
             if ($pages > 1) {
                 $startpage = 2;
                 while ($startpage <= $pages) {
-                    $queryParams['page'] = $startpage;
+                    $currentPage = $startpage;
                     $startpage++;
+                    $queryParams['page'] = $currentPage;
                     $fullUrl = $url . '?' . http_build_query($queryParams);
 
-                    $response = $httpClient->get($fullUrl);
-                    $status = $httpClient->getStatus();
+                    $attempts = 0;
+                    do {
+                        if ($attempts > 0) {
+                            sleep($attempts * 2);
+                        } else {
+                            usleep(300000);
+                        }
+                        $response = $httpClient->get($fullUrl);
+                        $status = $httpClient->getStatus();
+                        $attempts++;
+                    } while ($status == 429 && $attempts < 4);
 
                     if ($status == 200) {
                         $responseData = json_decode($response, true);
@@ -2036,12 +2046,12 @@ class FeedBayut extends Feed
                             }
                         } else {
                             $hasError = true;
-                            \Bitrix\Main\Diag\Debug::writeToFile("❌ JSON parse error for " . ($city ?: 'all') . " on page " . ($startpage - 1), '', $logFile);
+                            \Bitrix\Main\Diag\Debug::writeToFile("❌ JSON parse error for " . ($city ?: 'all') . " on page {$currentPage}", '', $logFile);
                             break;
                         }
                     } else {
                         $hasError = true;
-                        \Bitrix\Main\Diag\Debug::writeToFile("❌ HTTP Error: {$status} on page " . ($startpage - 1) . " for " . ($city ?: 'all'), '', $logFile);
+                        \Bitrix\Main\Diag\Debug::writeToFile("❌ HTTP Error: {$status} on page {$currentPage} for " . ($city ?: 'all'), '', $logFile);
                         break;
                     }
                 }
