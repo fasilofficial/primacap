@@ -1980,11 +1980,12 @@ class FeedBayut extends Feed
         $url = 'https://api.bayut.com/v1/locations';
 
         $queryParams = [
-            'page' => 1,
-            'perPage' => 100
+            'level_1'  => 'UAE',
+            'page'     => 1,
+            'per_page' => 100
         ];
         if (!empty($city)) {
-            $queryParams['search'] = $city;
+            $queryParams['level_2'] = $city;
         }
 
         $fullUrl = $url . '?' . http_build_query($queryParams);
@@ -2002,7 +2003,7 @@ class FeedBayut extends Feed
                 return $bayutlocations;
             }
 
-            $pages = (int)($responseData['pagination']['totalPages'] ?? $responseData['pagination']['total_pages'] ?? 1);
+            $pages = (int)($responseData['meta']['last_page'] ?? $responseData['pagination']['totalPages'] ?? $responseData['pagination']['total_pages'] ?? 1);
             foreach ($responseData['data'] as $item) {
                 if (!empty($item['id'])) {
                     $bayutlocations[$item['id']] = [
@@ -2107,7 +2108,21 @@ class FeedBayut extends Feed
                     $allCurLocations['byBayut'][$bayutId] = $locInfo;
                 }
                 $allCurLocations['allItems'][$data['ID']] = $locInfo;
-                $allCurLocations['byTitle'][$titleNorm] = $locInfo;
+                // Prefer keeping items that don't yet have a Bayut ID or aren't overwritten, and also index deduplicated-adjacent-segment titles
+                if (!isset($allCurLocations['byTitle'][$titleNorm]) || empty($allCurLocations['byTitle'][$titleNorm]['BAYUT_ID'])) {
+                    $allCurLocations['byTitle'][$titleNorm] = $locInfo;
+                }
+                $segParts = array_map('trim', explode(',', $titleNorm));
+                $dedupParts = [];
+                foreach ($segParts as $sp) {
+                    if ($sp !== '' && (empty($dedupParts) || end($dedupParts) !== $sp)) {
+                        $dedupParts[] = $sp;
+                    }
+                }
+                $dedupTitleNorm = implode(', ', $dedupParts);
+                if ($dedupTitleNorm !== $titleNorm && (!isset($allCurLocations['byTitle'][$dedupTitleNorm]) || empty($allCurLocations['byTitle'][$dedupTitleNorm]['BAYUT_ID']))) {
+                    $allCurLocations['byTitle'][$dedupTitleNorm] = $locInfo;
+                }
             }
 
             \Bitrix\Main\Diag\Debug::writeToFile('Cached existing Bayut locations: ' . count($allCurLocations['byTitle']), '', $logFile);
